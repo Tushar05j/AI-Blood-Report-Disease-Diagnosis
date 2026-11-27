@@ -9,3 +9,5 @@ nh3
 PyMuPDF
 sentence-transformers
 chromadb
+# Development/testing
+pytest>=8.0

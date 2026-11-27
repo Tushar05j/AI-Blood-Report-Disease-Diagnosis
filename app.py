@@ -236,124 +236,66 @@ def index():
 
 @app.route("/compare-reports", methods=["GET", "POST"])
 def compare_reports():
-
     error = None
     previous_report = None
     latest_report = None
     comparison = None
 
     if request.method == "POST":
-
         previous_file = request.files.get("previous_report")
         latest_file = request.files.get("latest_report")
 
-        # Check that both files were selected
         if (
-            previous_file is None
-            or latest_file is None
-            or not previous_file.filename
-            or not latest_file.filename
+            previous_file is None or latest_file is None
+            or not previous_file.filename or not latest_file.filename
         ):
-            error = (
-                "Please upload both previous and latest CBC reports."
-            )
-
+            error = "Please upload both previous and latest CBC reports."
+        elif (
+            Path(secure_filename(previous_file.filename)).suffix.lower() != ".pdf"
+            or Path(secure_filename(latest_file.filename)).suffix.lower() != ".pdf"
+        ):
+            error = "Only PDF files are supported."
         else:
+            try:
+                with tempfile.TemporaryDirectory() as temp_dir:
+                    previous_path = Path(temp_dir) / "previous_report.pdf"
+                    latest_path = Path(temp_dir) / "latest_report.pdf"
+                    previous_file.save(previous_path)
+                    latest_file.save(latest_path)
 
-            previous_name = secure_filename(
-                previous_file.filename
-            )
+                    previous_report = parse_cbc_report(previous_path)
+                    latest_report = parse_cbc_report(latest_path)
 
-            latest_name = secure_filename(
-                latest_file.filename
-            )
-
-            # Validate file extensions
-            if (
-                Path(previous_name).suffix.lower() != ".pdf"
-                or Path(latest_name).suffix.lower() != ".pdf"
-            ):
-                error = "Only PDF files are supported."
-
-            else:
-                try:
-
-                    # Temporary directory is automatically deleted
-                    # after both reports have been processed.
-                    with tempfile.TemporaryDirectory() as temp_dir:
-
-                        previous_path = (
-                            Path(temp_dir) / "previous_report.pdf"
+                    if not previous_report["cbc_values"]:
+                        raise ValueError(
+                            "No CBC values could be confidently extracted from the previous report. "
+                            "Check that it contains a readable CBC/Hemogram section."
+                        )
+                    if not latest_report["cbc_values"]:
+                        raise ValueError(
+                            "No CBC values could be confidently extracted from the latest report. "
+                            "Check that it contains a readable CBC/Hemogram section."
                         )
 
-                        latest_path = (
-                            Path(temp_dir) / "latest_report.pdf"
-                        )
+                    comparison = compare_cbc_reports(previous_report, latest_report)
 
-                        # Save uploaded PDFs temporarily
-                        previous_file.save(previous_path)
-                        latest_file.save(latest_path)
-
-                        # Extract CBC values
-                        previous_report = parse_cbc_report(
-                            previous_path
-                        )
-
-                        latest_report = parse_cbc_report(
-                            latest_path
-                        )
-
-                        # Validate extracted data
-                        if not previous_report["cbc_values"]:
-                            raise ValueError(
-                                "No CBC parameters could be extracted "
-                                "from the previous report."
-                            )
-
-                        if not latest_report["cbc_values"]:
-                            raise ValueError(
-                                "No CBC parameters could be extracted "
-                                "from the latest report."
-                            )
-
-                        # Compare both reports
-                        comparison = compare_cbc_reports(
-                            previous_report,
-                            latest_report
-                        )
-
-                    # Temporary files are deleted here.
-
-                except (ValueError, FileNotFoundError) as exc:
-
-                    error = str(exc)
-
-                    previous_report = None
-                    latest_report = None
-                    comparison = None
-
-                except Exception:
-
-                    app.logger.exception(
-                        "CBC report processing failed"
-                    )
-
-                    error = (
-                        "Unable to process the uploaded reports. "
-                        "Please check that both PDFs are valid, "
-                        "text-readable CBC reports."
-                    )
-
-                    previous_report = None
-                    latest_report = None
-                    comparison = None
+            except (ValueError, FileNotFoundError) as exc:
+                error = str(exc)
+                previous_report = latest_report = comparison = None
+            except Exception:
+                app.logger.exception("CBC report processing failed")
+                error = (
+                    "Unable to process the uploaded PDFs. If either file is scanned, "
+                    "OCR support is required. Please check the server log for details."
+                )
+                previous_report = latest_report = comparison = None
 
     return render_template(
         "compare_reports.html",
         error=error,
         previous_report=previous_report,
         latest_report=latest_report,
-        comparison=comparison
+        comparison=comparison,
     )
 
 
